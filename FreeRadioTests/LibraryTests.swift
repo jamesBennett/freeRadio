@@ -65,6 +65,45 @@ final class LibraryTests: XCTestCase {
         XCTAssertTrue(library.errorMessage?.contains("Could not save") == true)
     }
 
+    @MainActor
+    func testSkipFollowsPinnedOrderAndWraps() {
+        let library = library(pinning: ["a", "b", "c"])
+
+        XCTAssertEqual(library.pin(.next, from: station("a"))?.id, "b")
+        XCTAssertEqual(library.pin(.next, from: station("c"))?.id, "a")
+        XCTAssertEqual(library.pin(.previous, from: station("b"))?.id, "a")
+        XCTAssertEqual(library.pin(.previous, from: station("a"))?.id, "c")
+    }
+
+    @MainActor
+    func testSkipFromUnpinnedOrMissingStationEntersAtEnds() {
+        let library = library(pinning: ["a", "b", "c"])
+
+        for current in [station("x"), nil] {
+            XCTAssertEqual(library.pin(.next, from: current)?.id, "a")
+            XCTAssertEqual(library.pin(.previous, from: current)?.id, "c")
+        }
+    }
+
+    @MainActor
+    func testSkipNeedsAnotherPin() {
+        let empty = library(pinning: [])
+        let single = library(pinning: ["a"])
+
+        for direction in [SkipDirection.next, .previous] {
+            XCTAssertNil(empty.pin(direction, from: station("a")))
+            XCTAssertNil(single.pin(direction, from: station("a")))
+            XCTAssertEqual(single.pin(direction, from: station("x"))?.id, "a")
+        }
+    }
+
+    @MainActor
+    private func library(pinning ids: [String]) -> StationLibrary {
+        let library = StationLibrary(storage: MemoryLibraryStorage())
+        ids.forEach { library.togglePin(station($0)) }
+        return library
+    }
+
     private func station(_ id: String) -> Station {
         Station(id: id, name: "Station \(id)", streamURL: URL(string: "https://example.com/\(id)")!)
     }
