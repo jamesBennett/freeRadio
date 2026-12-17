@@ -30,6 +30,9 @@ final class PlaybackSession: NSObject {
     private(set) var metadata: TrackMetadata?
     private(set) var errorMessage: String?
 
+    /// Called when the system next/previous command is pressed (car, headphones, lock screen).
+    @ObservationIgnored var onSkip: (@MainActor (SkipDirection) -> Void)?
+
     @ObservationIgnored private let player = AVPlayer()
     @ObservationIgnored private var currentItem: AVPlayerItem?
     @ObservationIgnored private var metadataOutput: AVPlayerItemMetadataOutput?
@@ -132,6 +135,12 @@ final class PlaybackSession: NSObject {
         artwork = data
         guard station != nil, state != .stopped, state != .idle else { return }
         updateNowPlaying(isStopped: false)
+    }
+
+    func setSkipEnabled(_ enabled: Bool) {
+        let commands = MPRemoteCommandCenter.shared()
+        commands.nextTrackCommand.isEnabled = enabled
+        commands.previousTrackCommand.isEnabled = enabled
     }
 
     private func beginPlayback(for station: Station) {
@@ -331,6 +340,7 @@ final class PlaybackSession: NSObject {
         commands.playCommand.isEnabled = true
         commands.pauseCommand.isEnabled = true
         commands.stopCommand.isEnabled = true
+        setSkipEnabled(false)
         remoteCommandTargets.append((commands.playCommand, commands.playCommand.addTarget { [weak self] _ in
             Task { @MainActor [weak self] in self?.play() }
             return .success
@@ -341,6 +351,14 @@ final class PlaybackSession: NSObject {
         }))
         remoteCommandTargets.append((commands.stopCommand, commands.stopCommand.addTarget { [weak self] _ in
             Task { @MainActor [weak self] in self?.stop() }
+            return .success
+        }))
+        remoteCommandTargets.append((commands.nextTrackCommand, commands.nextTrackCommand.addTarget { [weak self] _ in
+            Task { @MainActor [weak self] in self?.onSkip?(.next) }
+            return .success
+        }))
+        remoteCommandTargets.append((commands.previousTrackCommand, commands.previousTrackCommand.addTarget { [weak self] _ in
+            Task { @MainActor [weak self] in self?.onSkip?(.previous) }
             return .success
         }))
     }

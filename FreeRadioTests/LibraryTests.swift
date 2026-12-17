@@ -109,7 +109,7 @@ final class LibraryTests: XCTestCase {
     }
 }
 
-private final class MemoryLibraryStorage: StationLibraryStorage, @unchecked Sendable {
+final class MemoryLibraryStorage: StationLibraryStorage, @unchecked Sendable {
     private let lock = NSLock()
     private var data: Data?
     var shouldFailWrite = false
