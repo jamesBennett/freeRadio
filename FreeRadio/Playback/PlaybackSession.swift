@@ -363,14 +363,20 @@ final class PlaybackSession: NSObject {
         }))
     }
 
-    private func updateNowPlaying(isStopped: Bool) {
-        guard let station else { clearNowPlaying(); return }
-        var info: [String: Any] = [
+    /// The album field carries the station name so it stays visible alongside song info.
+    static func nowPlayingText(station: Station, metadata: TrackMetadata?) -> [String: Any] {
+        [
             MPMediaItemPropertyTitle: metadata?.title ?? station.name,
             MPMediaItemPropertyArtist: metadata?.artist ?? "Live Radio",
-            MPNowPlayingInfoPropertyIsLiveStream: true,
-            MPNowPlayingInfoPropertyPlaybackRate: state == .playing ? 1.0 : 0.0
+            MPMediaItemPropertyAlbumTitle: station.name
         ]
+    }
+
+    private func updateNowPlaying(isStopped: Bool) {
+        guard let station else { clearNowPlaying(); return }
+        var info = Self.nowPlayingText(station: station, metadata: metadata)
+        info[MPNowPlayingInfoPropertyIsLiveStream] = true
+        info[MPNowPlayingInfoPropertyPlaybackRate] = state == .playing ? 1.0 : 0.0
         if let artwork, let image = UIImage(data: artwork) {
             info[MPMediaItemPropertyArtwork] = MPMediaItemArtwork(boundsSize: image.size) { _ in image }
         }
