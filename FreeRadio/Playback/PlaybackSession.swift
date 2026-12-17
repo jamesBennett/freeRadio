@@ -313,6 +313,11 @@ final class PlaybackSession: NSObject {
             interruptionWasPlaying = state == .playing || state == .loading || state == .reconnecting
             interruptionUserOverride = false
             if interruptionWasPlaying {
+                // Invalidate in-flight work so a stream that becomes ready now can't report playing.
+                generation += 1
+                cancelRetry()
+                cancelPlaybackBudget()
+                icyPoller.stop()
                 player.pause()
                 state = .paused
                 updateNowPlaying(isStopped: false)
@@ -320,8 +325,14 @@ final class PlaybackSession: NSObject {
         case .ended:
             let rawOptions = notification.userInfo?[AVAudioSessionInterruptionOptionKey] as? UInt ?? 0
             let options = AVAudioSession.InterruptionOptions(rawValue: rawOptions)
-            if interruptionWasPlaying, !interruptionUserOverride, !explicitStop, options.contains(.shouldResume) {
-                play()
+            // Active here means a station was started during the interruption, possibly without sound.
+            let startedDuringInterruption = state.isActive
+            let resumesEarlierPlayback = interruptionWasPlaying && !interruptionUserOverride && !explicitStop
+            if options.contains(.shouldResume), startedDuringInterruption || resumesEarlierPlayback, let station {
+                errorMessage = nil
+                beginPlayback(for: station)
+            } else if startedDuringInterruption, player.timeControlStatus != .playing {
+                pause()
             }
             interruptionWasPlaying = false
         @unknown default: break
