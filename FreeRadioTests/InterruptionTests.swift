@@ -54,6 +54,24 @@ final class InterruptionTests: XCTestCase {
         XCTAssertEqual(playback.state, .paused)
     }
 
+    func testOutputDisconnectDuringInterruptionCancelsResume() async throws {
+        let playback = PlaybackSession()
+        defer { playback.stop() }
+        playback.select(try silentStation("a"))
+        try await waitForPlaying(playback)
+        post(.began)
+        try await Task.sleep(for: .milliseconds(200))
+
+        NotificationCenter.default.post(name: AVAudioSession.routeChangeNotification, object: nil, userInfo: [
+            AVAudioSessionRouteChangeReasonKey: AVAudioSession.RouteChangeReason.oldDeviceUnavailable.rawValue
+        ])
+        try await Task.sleep(for: .milliseconds(200))
+        post(.ended, options: .shouldResume)
+        try await Task.sleep(for: .seconds(1))
+
+        XCTAssertEqual(playback.state, .paused, "Radio must not resume on the phone speaker after the car disconnects")
+    }
+
     private func post(_ type: AVAudioSession.InterruptionType,
                       options: AVAudioSession.InterruptionOptions = []) {
         NotificationCenter.default.post(name: AVAudioSession.interruptionNotification, object: nil, userInfo: [

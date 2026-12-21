@@ -341,8 +341,10 @@ final class PlaybackSession: NSObject {
 
     private func handleRouteChange(_ notification: Notification) {
         guard let raw = notification.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt,
-              AVAudioSession.RouteChangeReason(rawValue: raw) == .oldDeviceUnavailable,
-              state == .playing || state == .loading || state == .reconnecting else { return }
+              AVAudioSession.RouteChangeReason(rawValue: raw) == .oldDeviceUnavailable else { return }
+        // The output the listener was using is gone, so don't resume after an interruption.
+        interruptionWasPlaying = false
+        guard state == .playing || state == .loading || state == .reconnecting else { return }
         pause()
     }
 
