@@ -1,3 +1,4 @@
+import MediaPlayer
 import XCTest
 @testable import FreeRadio
 
@@ -31,6 +32,22 @@ final class PlaybackTests: XCTestCase {
                                                     explicitlyStopped: false, state: .paused))
         XCTAssertFalse(PlaybackEventPolicy.accepts(generation: 4, currentGeneration: 4,
                                                     explicitlyStopped: false, state: .stopped))
+    }
+
+    @MainActor
+    func testNowPlayingKeepsStationNameWithTrack() {
+        let station = Station(id: "kexp", name: "KEXP", streamURL: URL(string: "https://example.com/kexp")!)
+        let track = TrackMetadata(rawTitle: "Band - Song", artist: "Band", title: "Song")
+
+        let withTrack = PlaybackSession.nowPlayingText(station: station, metadata: track)
+        XCTAssertEqual(withTrack[MPMediaItemPropertyTitle] as? String, "Song")
+        XCTAssertEqual(withTrack[MPMediaItemPropertyArtist] as? String, "Band")
+        XCTAssertEqual(withTrack[MPMediaItemPropertyAlbumTitle] as? String, "KEXP")
+
+        let withoutTrack = PlaybackSession.nowPlayingText(station: station, metadata: nil)
+        XCTAssertEqual(withoutTrack[MPMediaItemPropertyTitle] as? String, "KEXP")
+        XCTAssertEqual(withoutTrack[MPMediaItemPropertyArtist] as? String, "Live Radio")
+        XCTAssertEqual(withoutTrack[MPMediaItemPropertyAlbumTitle] as? String, "KEXP")
     }
 
     func testOnlyLiveStatesAreActive() {

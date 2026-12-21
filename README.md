@@ -15,6 +15,7 @@ A simple internet radio player for iPhone. Search thousands of stations from the
 - **Pin** stations from search results or the Player; long-press and drag (or tap Reorder) to sort them.
 - **Now playing** titles from stream metadata (ICY/Shoutcast and HLS), with album art from [MusicBrainz](https://musicbrainz.org) and the [Cover Art Archive](https://coverartarchive.org). Falls back to station artwork.
 - **Background audio** with lock-screen and Control Center controls.
+- **Car and headphone buttons** — forward/back steps through your pinned stations.
 - **Single Play/Stop control** — live radio has no meaningful pause.
 - Swipe the Player sideways to get back to Stations.
 - Relaunch restores your pins and last station without autoplaying.

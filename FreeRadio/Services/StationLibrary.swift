@@ -1,6 +1,11 @@
 import Foundation
 import Observation
 
+enum SkipDirection {
+    case next
+    case previous
+}
+
 @MainActor
 @Observable
 final class StationLibrary {
@@ -45,6 +50,17 @@ final class StationLibrary {
         let insertionIndex = min(max(0, destination - removedBeforeDestination), pins.count)
         pins.insert(contentsOf: movedStations, at: insertionIndex)
         persist()
+    }
+
+    /// The neighboring pin, wrapping at the ends. An unpinned station enters the list at
+    /// the first or last pin. Returns nil when there is no other pin to go to.
+    func pin(_ direction: SkipDirection, from current: Station?) -> Station? {
+        guard let index = pins.firstIndex(where: { $0.id == current?.id }) else {
+            return direction == .next ? pins.first : pins.last
+        }
+        guard pins.count > 1 else { return nil }
+        let offset = direction == .next ? 1 : pins.count - 1
+        return pins[(index + offset) % pins.count]
     }
 
     func select(_ station: Station) {

@@ -30,6 +30,9 @@ final class PlaybackSession: NSObject {
     private(set) var metadata: TrackMetadata?
     private(set) var errorMessage: String?
 
+    /// Called when the system next/previous command is pressed (car, headphones, lock screen).
+    @ObservationIgnored var onSkip: (@MainActor (SkipDirection) -> Void)?
+
     @ObservationIgnored private let player = AVPlayer()
     @ObservationIgnored private var currentItem: AVPlayerItem?
     @ObservationIgnored private var metadataOutput: AVPlayerItemMetadataOutput?
@@ -132,6 +135,12 @@ final class PlaybackSession: NSObject {
         artwork = data
         guard station != nil, state != .stopped, state != .idle else { return }
         updateNowPlaying(isStopped: false)
+    }
+
+    func setSkipEnabled(_ enabled: Bool) {
+        let commands = MPRemoteCommandCenter.shared()
+        commands.nextTrackCommand.isEnabled = enabled
+        commands.previousTrackCommand.isEnabled = enabled
     }
 
     private func beginPlayback(for station: Station) {
@@ -304,6 +313,11 @@ final class PlaybackSession: NSObject {
             interruptionWasPlaying = state == .playing || state == .loading || state == .reconnecting
             interruptionUserOverride = false
             if interruptionWasPlaying {
+                // Invalidate in-flight work so a stream that becomes ready now can't report playing.
+                generation += 1
+                cancelRetry()
+                cancelPlaybackBudget()
+                icyPoller.stop()
                 player.pause()
                 state = .paused
                 updateNowPlaying(isStopped: false)
@@ -311,8 +325,14 @@ final class PlaybackSession: NSObject {
         case .ended:
             let rawOptions = notification.userInfo?[AVAudioSessionInterruptionOptionKey] as? UInt ?? 0
             let options = AVAudioSession.InterruptionOptions(rawValue: rawOptions)
-            if interruptionWasPlaying, !interruptionUserOverride, !explicitStop, options.contains(.shouldResume) {
-                play()
+            // Active here means a station was started during the interruption, possibly without sound.
+            let startedDuringInterruption = state.isActive
+            let resumesEarlierPlayback = interruptionWasPlaying && !interruptionUserOverride && !explicitStop
+            if options.contains(.shouldResume), startedDuringInterruption || resumesEarlierPlayback, let station {
+                errorMessage = nil
+                beginPlayback(for: station)
+            } else if startedDuringInterruption, player.timeControlStatus != .playing {
+                pause()
             }
             interruptionWasPlaying = false
         @unknown default: break
@@ -321,8 +341,10 @@ final class PlaybackSession: NSObject {
 
     private func handleRouteChange(_ notification: Notification) {
         guard let raw = notification.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt,
-              AVAudioSession.RouteChangeReason(rawValue: raw) == .oldDeviceUnavailable,
-              state == .playing || state == .loading || state == .reconnecting else { return }
+              AVAudioSession.RouteChangeReason(rawValue: raw) == .oldDeviceUnavailable else { return }
+        // The output the listener was using is gone, so don't resume after an interruption.
+        interruptionWasPlaying = false
+        guard state == .playing || state == .loading || state == .reconnecting else { return }
         pause()
     }
 
@@ -331,6 +353,7 @@ final class PlaybackSession: NSObject {
         commands.playCommand.isEnabled = true
         commands.pauseCommand.isEnabled = true
         commands.stopCommand.isEnabled = true
+        setSkipEnabled(false)
         remoteCommandTargets.append((commands.playCommand, commands.playCommand.addTarget { [weak self] _ in
             Task { @MainActor [weak self] in self?.play() }
             return .success
@@ -343,16 +366,30 @@ final class PlaybackSession: NSObject {
             Task { @MainActor [weak self] in self?.stop() }
             return .success
         }))
+        remoteCommandTargets.append((commands.nextTrackCommand, commands.nextTrackCommand.addTarget { [weak self] _ in
+            Task { @MainActor [weak self] in self?.onSkip?(.next) }
+            return .success
+        }))
+        remoteCommandTargets.append((commands.previousTrackCommand, commands.previousTrackCommand.addTarget { [weak self] _ in
+            Task { @MainActor [weak self] in self?.onSkip?(.previous) }
+            return .success
+        }))
+    }
+
+    /// The album field carries the station name so it stays visible alongside song info.
+    static func nowPlayingText(station: Station, metadata: TrackMetadata?) -> [String: Any] {
+        [
+            MPMediaItemPropertyTitle: metadata?.title ?? station.name,
+            MPMediaItemPropertyArtist: metadata?.artist ?? "Live Radio",
+            MPMediaItemPropertyAlbumTitle: station.name
+        ]
     }
 
     private func updateNowPlaying(isStopped: Bool) {
         guard let station else { clearNowPlaying(); return }
-        var info: [String: Any] = [
-            MPMediaItemPropertyTitle: metadata?.title ?? station.name,
-            MPMediaItemPropertyArtist: metadata?.artist ?? "Live Radio",
-            MPNowPlayingInfoPropertyIsLiveStream: true,
-            MPNowPlayingInfoPropertyPlaybackRate: state == .playing ? 1.0 : 0.0
-        ]
+        var info = Self.nowPlayingText(station: station, metadata: metadata)
+        info[MPNowPlayingInfoPropertyIsLiveStream] = true
+        info[MPNowPlayingInfoPropertyPlaybackRate] = state == .playing ? 1.0 : 0.0
         if let artwork, let image = UIImage(data: artwork) {
             info[MPMediaItemPropertyArtwork] = MPMediaItemArtwork(boundsSize: image.size) { _ in image }
         }
